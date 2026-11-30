@@ -1,0 +1,36 @@
+# Reverse proxy HTTPS : certificat Let's Encrypt obtenu et renouvelé automatiquement.
+# Variables fournies par docker-compose.prod.yml : DOMAIN, ACME_EMAIL.
+{
+	email {$ACME_EMAIL}
+	# Cloudflare devant le serveur ? Liste officielle des plages : https://www.cloudflare.com/ips/
+	# Retirez le "# " des 3 lignes ci-dessous, collez les plages, et mettez TRUST_PROXY=2 dans .env
+	# (sinon la limitation de débit voit l'IP de Cloudflare pour tous les visiteurs).
+	# servers {
+	# 	trusted_proxies static <plage1> <plage2> <plage3>
+	# }
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Envoi des documents de vérification : 3 photos de 5 Mo max
+	request_body {
+		max_size 20MB
+	}
+
+	reverse_proxy api:4000 {
+		health_uri /readyz
+		health_interval 10s
+	}
+
+	header -Server
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}

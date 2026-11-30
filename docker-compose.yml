@@ -1,0 +1,30 @@
+# Développement : docker compose up -d db     (puis npm run dev)
+# Pile complète  : docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: translink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}   # en production : mot de passe fort dans .env
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d translink"]
+      interval: 5s
+      retries: 10
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    env_file:
+      - path: .env
+        required: false   # nécessite Docker Compose 2.24+ ; `docker compose up -d db` fonctionne sans .env
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/translink
+    ports: ["4000:4000"]
+    volumes: [uploads:/data/uploads]   # remplacé par STORAGE=s3 dès que vous avez plus d'une instance
+volumes:
+  pgdata:
+  uploads:

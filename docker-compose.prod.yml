@@ -1,0 +1,57 @@
+# Production : docker compose -f docker-compose.prod.yml up -d --build
+# Seuls les ports 80 et 443 (Caddy) sont publiés. L'API et la base ne sont joignables que sur les réseaux Docker internes.
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?définissez DOMAIN dans .env}
+      ACME_EMAIL: ${ACME_EMAIL:?définissez ACME_EMAIL dans .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data      # certificats : à conserver
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [web]
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?définissez POSTGRES_PASSWORD dans .env}@db:5432/translink
+      APP_ORIGINS: https://${DOMAIN}
+      NODE_ENV: production
+    depends_on:
+      db: { condition: service_healthy }
+    volumes:
+      - uploads:/data/uploads   # inutile avec STORAGE=s3
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    networks: [web, internal]
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: translink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définissez POSTGRES_PASSWORD dans .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d translink"]
+      interval: 5s
+      retries: 10
+    networks: [internal]
+
+networks:
+  web: {}
+  internal:
+    internal: true   # la base n'a pas d'accès à Internet
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:
